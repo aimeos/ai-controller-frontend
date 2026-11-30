@@ -298,7 +298,8 @@ class Standard
 			throw new \Aimeos\Controller\Frontend\Basket\Exception( $msg, 400 );
 		}
 
-		$basket = $basket->setCustomerId( (string) $context->user() )->finish()->check();
+		$basket = $this->change( fn( $basket ) => $basket->setCustomerId( (string) $context->user() )->finish()->check() )->get();
+
 		$basket->setStatusDelivery( \Aimeos\MShop\Order\Item\Base::STAT_UNFINISHED )->setDateDelivery( null );
 		$basket->setStatusPayment( \Aimeos\MShop\Order\Item\Base::PAY_UNFINISHED )->setDatePayment( null );
 
@@ -373,8 +374,7 @@ class Standard
 			->setVendor( $this->getVendor( $siteId ?: $price->getSiteId() ) );
 
 		// @phpstan-ignore-next-line
-		$this->baskets[$this->type] = $this->get()->addProduct( $orderBaseProductItem );
-		return $this->save();
+		return $this->change( fn( $basket ) => $basket->addProduct( $orderBaseProductItem ) );
 	}
 
 
@@ -394,8 +394,7 @@ class Standard
 			throw new \Aimeos\Controller\Frontend\Basket\Exception( sprintf( $msg, $position ), 403 );
 		}
 
-		$this->baskets[$this->type] = $this->get()->deleteProduct( $position );
-		return $this->save();
+		return $this->change( fn( $basket ) => $basket->deleteProduct( $position ) );
 	}
 
 
@@ -426,8 +425,7 @@ class Standard
 		// @phpstan-ignore-next-line
 		$orderProduct = $orderProduct->setQuantity( $quantity )->setPrice( $price );
 
-		$this->baskets[$this->type] = $this->get()->addProduct( $orderProduct, $position );
-		return $this->save();
+		return $this->change( fn( $basket ) => $basket->addProduct( $orderProduct, $position ) );
 	}
 
 
@@ -507,7 +505,7 @@ class Standard
 
 		try
 		{
-			$basket = $this->get()->addCoupon( $code );
+			$this->change( fn( $basket ) => $basket->addCoupon( $code ) );
 		}
 		catch( \Aimeos\MShop\Plugin\Provider\Exception $e )
 		{
@@ -519,15 +517,14 @@ class Standard
 		$manager = \Aimeos\MShop::create( $context, 'coupon' );
 		$filter = $manager->filter( true )->add( 'coupon.code.code', '==', $code )->slice( 0, 1 );
 
-		if( ( $item = $manager->search( $filter )->first() ) && !$manager->getProvider( $item, $code )->isAvailable( $basket ) )
+		if( ( $item = $manager->search( $filter )->first() ) && !$manager->getProvider( $item, $code )->isAvailable( $this->get() ) )
 		{
-			$basket->deleteCoupon( $code );
+			$this->change( fn( $basket ) => $basket->deleteCoupon( $code ) );
 			$msg = $context->translate( 'controller/frontend', 'The conditions of coupon "%1$s" are not met' );
 			throw new \Aimeos\Controller\Frontend\Basket\Exception( sprintf( $msg, $code ), 400 );
 		}
 
-		$this->baskets[$this->type] = $basket;
-		return $this->save();
+		return $this;
 	}
 
 
@@ -540,8 +537,7 @@ class Standard
 	 */
 	public function deleteCoupon( string $code ) : Iface
 	{
-		$this->baskets[$this->type] = $this->get()->deleteCoupon( $code );
-		return $this->save();
+		return $this->change( fn( $basket ) => $basket->deleteCoupon( $code ) );
 	}
 
 
@@ -567,8 +563,7 @@ class Standard
 		$address->set( 'nostore', ( $values['nostore'] ?? false ) ? true : false );
 
 		// @phpstan-ignore-next-line
-		$this->baskets[$this->type] = $this->get()->addAddress( $address, $type, $position );
-		return $this->save();
+		return $this->change( fn( $basket ) => $basket->addAddress( $address, $type, $position ) );
 	}
 
 
@@ -581,8 +576,7 @@ class Standard
 	 */
 	public function deleteAddress( string $type, ?int $position = null ) : Iface
 	{
-		$this->baskets[$this->type] = $this->get()->deleteAddress( $type, $position );
-		return $this->save();
+		return $this->change( fn( $basket ) => $basket->deleteAddress( $type, $position ) );
 	}
 
 
@@ -628,20 +622,22 @@ class Standard
 			throw new \Aimeos\Controller\Frontend\Basket\Exception( $msg, 400, null, $invalid );
 		}
 
-		// only the first service per type is processed, so others would only add their rebates
-		$basket->deleteService( $type );
+		return $this->change( function( $basket ) use ( $context, $provider, $service, $config, $type ) {
 
-		// remove service rebate of original price
-		$price = $provider->calcPrice( $basket, $config )->setRebate( '0.00' );
+			// only the first service per type is processed, so others would only add their rebates
+			$basket->deleteService( $type );
 
-		$orderManager = \Aimeos\MShop::create( $context, 'order' );
+			// remove service rebate of original price
+			$price = $provider->calcPrice( $basket, $config )->setRebate( '0.00' );
 
-		$orderServiceItem = $orderManager->createService()->copyFrom( $service )->setPrice( $price );
-		$orderServiceItem = $provider->setConfigFE( $orderServiceItem, $config );
+			$orderManager = \Aimeos\MShop::create( $context, 'order' );
 
-		// @phpstan-ignore-next-line
-		$this->baskets[$this->type] = $basket->addService( $orderServiceItem, $type );
-		return $this->save();
+			$orderServiceItem = $orderManager->createService()->copyFrom( $service )->setPrice( $price );
+			$orderServiceItem = $provider->setConfigFE( $orderServiceItem, $config );
+
+			// @phpstan-ignore-next-line
+			return $basket->addService( $orderServiceItem, $type );
+		} );
 	}
 
 
@@ -654,7 +650,29 @@ class Standard
 	 */
 	public function deleteService( string $type, ?int $position = null ) : Iface
 	{
-		$this->baskets[$this->type] = $this->get()->deleteService( $type, $position );
+		return $this->change( fn( $basket ) => $basket->deleteService( $type, $position ) );
+	}
+
+
+	/**
+	 * Applies the changes to the basket and persists it
+	 *
+	 * The basket is also persisted if plugins report errors because they have
+	 * already adapted the basket, e.g. removed products or coupons which aren't
+	 * available any more.
+	 *
+	 * @param \Closure $fn Function receiving the basket and returning the modified basket
+	 * @return \Aimeos\Controller\Frontend\Basket\Iface Basket frontend object for fluent interface
+	 */
+	protected function change( \Closure $fn ) : Iface
+	{
+		try {
+			$this->baskets[$this->type] = $fn( $this->get() );
+		} catch( \Aimeos\MShop\Plugin\Provider\Exception $e ) {
+			$this->save(); // plugins have already corrected the basket
+			throw $e;
+		}
+
 		return $this->save();
 	}
 

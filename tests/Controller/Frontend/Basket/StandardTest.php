@@ -129,7 +129,7 @@ class StandardTest extends \PHPUnit\Framework\TestCase
 			->getMock();
 
 		$basket->expects( $this->once() )->method( 'check' )->willReturn( $basket );
-		$object->expects( $this->once() )->method( 'get' )->willReturn( $basket );
+		$object->expects( $this->atLeastOnce() )->method( 'get' )->willReturn( $basket );
 		$stub->expects( $this->once() )->method( 'save' )->willReturn( $basket );
 		$stub->method( 'type' )->willReturn( ['order'] );
 
@@ -181,7 +181,7 @@ class StandardTest extends \PHPUnit\Framework\TestCase
 			->getMock();
 
 		$basket->expects( $this->once() )->method( 'check' )->willReturn( $basket );
-		$object->expects( $this->once() )->method( 'get' )->willReturn( $basket );
+		$object->expects( $this->atLeastOnce() )->method( 'get' )->willReturn( $basket );
 		$stub->expects( $this->atLeastOnce() )->method( 'search' )->willReturnCallback( function( $filter ) use ( $order ) {
 			return map( $order && str_contains( json_encode( $filter->__toArray() ), '"order.id"' ) ? [$order] : [] );
 		} );
@@ -209,6 +209,53 @@ class StandardTest extends \PHPUnit\Framework\TestCase
 		$object->expects( $this->once() )->method( 'get' )->willReturn( $basket );
 
 		$this->expectException( \Aimeos\Controller\Frontend\Basket\Exception::class );
+		$object->store();
+	}
+
+
+	public function testStorePluginException()
+	{
+		$priceManager = \Aimeos\MShop::create( $this->context, 'price' );
+
+		$basket = $this->getMockBuilder( \Aimeos\MShop\Order\Item\Standard::class )
+			->setConstructorArgs( ['order.', ['.price' => $priceManager->create(), '.locale' => $this->context->locale()]] )
+			->onlyMethods( ['finish'] )
+			->getMock();
+
+		$object = $this->getMockBuilder( \Aimeos\Controller\Frontend\Basket\Standard::class )
+			->setConstructorArgs( [$this->context] )
+			->onlyMethods( ['get', 'save'] )
+			->getMock();
+
+		$basket->expects( $this->once() )->method( 'finish' )
+			->willThrowException( new \Aimeos\MShop\Plugin\Provider\Exception( 'test', 409 ) );
+		$object->expects( $this->atLeastOnce() )->method( 'get' )->willReturn( $basket );
+		$object->expects( $this->once() )->method( 'save' )->willReturnSelf();
+
+		$this->expectException( \Aimeos\MShop\Plugin\Provider\Exception::class );
+		$object->store();
+	}
+
+
+	public function testStoreException()
+	{
+		$priceManager = \Aimeos\MShop::create( $this->context, 'price' );
+
+		$basket = $this->getMockBuilder( \Aimeos\MShop\Order\Item\Standard::class )
+			->setConstructorArgs( ['order.', ['.price' => $priceManager->create(), '.locale' => $this->context->locale()]] )
+			->onlyMethods( ['finish'] )
+			->getMock();
+
+		$object = $this->getMockBuilder( \Aimeos\Controller\Frontend\Basket\Standard::class )
+			->setConstructorArgs( [$this->context] )
+			->onlyMethods( ['get', 'save'] )
+			->getMock();
+
+		$basket->expects( $this->once() )->method( 'finish' )->willThrowException( new \RuntimeException() );
+		$object->expects( $this->atLeastOnce() )->method( 'get' )->willReturn( $basket );
+		$object->expects( $this->never() )->method( 'save' );
+
+		$this->expectException( \RuntimeException::class );
 		$object->store();
 	}
 

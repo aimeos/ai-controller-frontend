@@ -137,6 +137,90 @@ class StandardTest extends \PHPUnit\Framework\TestCase
 	}
 
 
+	public function testStoreReserve()
+	{
+		$stub = $this->getMockBuilder( \Aimeos\MShop\Order\Manager\Standard::class )
+			->setConstructorArgs( [$this->context] )
+			->onlyMethods( ['save', 'type'] )
+			->getMock();
+
+		$couponStub = $this->getMockBuilder( \Aimeos\MShop\Coupon\Manager\Standard::class )
+			->setConstructorArgs( [$this->context] )
+			->onlyMethods( ['reserve', 'type'] )
+			->getMock();
+
+		\Aimeos\MShop::inject( \Aimeos\MShop\Order\Manager\Standard::class, $stub );
+		\Aimeos\MShop::inject( \Aimeos\MShop\Coupon\Manager\Standard::class, $couponStub );
+
+		$priceManager = \Aimeos\MShop::create( $this->context, 'price' );
+
+		$basket = $this->getMockBuilder( \Aimeos\MShop\Order\Item\Standard::class )
+			->setConstructorArgs( ['order.', ['.price' => $priceManager->create(), '.locale' => $this->context->locale()]] )
+			->onlyMethods( ['check'] )
+			->getMock();
+
+		$object = $this->getMockBuilder( \Aimeos\Controller\Frontend\Basket\Standard::class )
+			->setConstructorArgs( [$this->context] )
+			->onlyMethods( ['get'] )
+			->getMock();
+
+		$couponStub->expects( $this->once() )->method( 'reserve' )->with( $basket )->willReturnSelf();
+		$couponStub->method( 'type' )->willReturn( ['coupon'] );
+
+		$basket->expects( $this->once() )->method( 'check' )->willReturn( $basket );
+		$object->expects( $this->atLeastOnce() )->method( 'get' )->willReturn( $basket );
+		$stub->expects( $this->once() )->method( 'save' )->willReturn( $basket );
+		$stub->method( 'type' )->willReturn( ['order'] );
+
+		$this->assertInstanceOf( \Aimeos\MShop\Order\Item\Iface::class, $object->store() );
+	}
+
+
+	public function testStoreReserveException()
+	{
+		$stub = $this->getMockBuilder( \Aimeos\MShop\Order\Manager\Standard::class )
+			->setConstructorArgs( [$this->context] )
+			->onlyMethods( ['commit', 'rollback', 'save', 'type'] )
+			->getMock();
+
+		$couponStub = $this->getMockBuilder( \Aimeos\MShop\Coupon\Manager\Standard::class )
+			->setConstructorArgs( [$this->context] )
+			->onlyMethods( ['commit', 'reserve', 'rollback', 'type'] )
+			->getMock();
+
+		\Aimeos\MShop::inject( \Aimeos\MShop\Order\Manager\Standard::class, $stub );
+		\Aimeos\MShop::inject( \Aimeos\MShop\Coupon\Manager\Standard::class, $couponStub );
+
+		$priceManager = \Aimeos\MShop::create( $this->context, 'price' );
+
+		$basket = $this->getMockBuilder( \Aimeos\MShop\Order\Item\Standard::class )
+			->setConstructorArgs( ['order.', ['.price' => $priceManager->create(), '.locale' => $this->context->locale()]] )
+			->onlyMethods( ['check'] )
+			->getMock();
+
+		$object = $this->getMockBuilder( \Aimeos\Controller\Frontend\Basket\Standard::class )
+			->setConstructorArgs( [$this->context] )
+			->onlyMethods( ['get'] )
+			->getMock();
+
+		$couponStub->expects( $this->once() )->method( 'reserve' )
+			->willThrowException( new \Aimeos\MShop\Plugin\Provider\Exception( 'test' ) );
+		$couponStub->expects( $this->never() )->method( 'commit' );
+		$couponStub->expects( $this->once() )->method( 'rollback' );
+		$couponStub->method( 'type' )->willReturn( ['coupon'] );
+
+		$basket->expects( $this->once() )->method( 'check' )->willReturn( $basket );
+		$object->expects( $this->atLeastOnce() )->method( 'get' )->willReturn( $basket );
+		$stub->expects( $this->never() )->method( 'save' );
+		$stub->expects( $this->never() )->method( 'commit' );
+		$stub->expects( $this->once() )->method( 'rollback' );
+		$stub->method( 'type' )->willReturn( ['order'] );
+
+		$this->expectException( \Aimeos\MShop\Plugin\Provider\Exception::class );
+		$object->store();
+	}
+
+
 	public function testStoreCancel()
 	{
 		$order = \Aimeos\MShop::create( $this->context, 'order' )->create()->setId( '123' )

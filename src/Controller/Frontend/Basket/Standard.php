@@ -303,9 +303,24 @@ class Standard
 		$basket->setStatusDelivery( \Aimeos\MShop\Order\Item\Base::STAT_UNFINISHED )->setDateDelivery( null );
 		$basket->setStatusPayment( \Aimeos\MShop\Order\Item\Base::PAY_UNFINISHED )->setDatePayment( null );
 
+		$couponManager = \Aimeos\MShop::create( $context, 'coupon' );
+		$couponManager->begin();
 		$this->manager->begin();
-		$this->manager->save( $this->renew( $basket ) );
-		$this->manager->commit();
+
+		try
+		{
+			// locks the coupon codes until the order is committed, must be first
+			$couponManager->reserve( $basket );
+			$this->manager->save( $this->renew( $basket ) );
+			$this->manager->commit();
+			$couponManager->commit();
+		}
+		catch( \Throwable $t )
+		{
+			$this->manager->rollback();
+			$couponManager->rollback();
+			throw $t;
+		}
 
 		$this->save(); // keep the order ID to cancel the order if the basket is stored again
 		$this->createSubscriptions( $basket );

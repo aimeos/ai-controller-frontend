@@ -548,9 +548,16 @@ class Standard
 	 * @param array $values Associative list of key/value pairs with address details
 	 * @param int|null $position Position number (key) of the order address item to replace
 	 * @return \Aimeos\Controller\Frontend\Basket\Iface Basket frontend object for fluent interface
+	 * @throws \Aimeos\Controller\Frontend\Basket\Exception If the address type is invalid
 	 */
 	public function addAddress( string $type, array $values = [], ?int $position = null ) : Iface
 	{
+		if( !preg_match( '/^[a-z0-9_-]+$/i', $type ) )
+		{
+			$msg = $this->context()->translate( 'controller/frontend', 'Invalid address type' );
+			throw new \Aimeos\Controller\Frontend\Basket\Exception( $msg, 400 );
+		}
+
 		foreach( $values as $key => $value )
 		{
 			if( is_scalar( $value ) ) {

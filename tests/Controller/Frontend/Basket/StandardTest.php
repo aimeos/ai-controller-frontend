@@ -474,6 +474,21 @@ class StandardTest extends \PHPUnit\Framework\TestCase
 	}
 
 
+	public function testAddAddressCustomType()
+	{
+		$this->object->addAddress( 'custom_type-2', ['order.address.lastname' => 'test'] );
+
+		$this->assertEquals( 'test', $this->object->get()->getAddress( 'custom_type-2', 0 )->getLastname() );
+	}
+
+
+	public function testAddAddressInvalidType()
+	{
+		$this->expectException( \Aimeos\Controller\Frontend\Basket\Exception::class );
+		$this->object->addAddress( "x||[].at.constructor('alert(1)')()" );
+	}
+
+
 	public function testDeleteAddress()
 	{
 		$this->object->addAddress( 'payment', [] );
